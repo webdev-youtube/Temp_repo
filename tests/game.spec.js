@@ -3,44 +3,115 @@ const { spawn } = require('node:child_process');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+
 let server;
 test.beforeAll(async () => {
   server = http.createServer((req, res) => {
-    const file = path.join(process.cwd(), req.url === '/' ? 'index.html' : req.url);
-    if (!file.startsWith(process.cwd())) { res.writeHead(403).end(); return; }
-    fs.createReadStream(file).on('error', () => { res.writeHead(404).end(); }).pipe(res);
+    const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    const file = path.resolve(process.cwd(), pathname === '/' ? 'index.html' : '.' + pathname);
+    const relative = path.relative(process.cwd(), file);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      res.writeHead(403).end();
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    fs.createReadStream(file).on('error', () => {
+      res.writeHead(404).end();
+    }).pipe(res);
   }).listen(4173);
 });
 test.afterAll(async () => server && server.close());
-test('menu renders with title and high score', async ({ page }) => {
+
+test('menu loads cleanly and preserves the game identity', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
   await page.goto('http://127.0.0.1:4173');
   await expect(page).toHaveTitle(/STARFALL/);
   await expect(page.getByRole('button', { name: /Begin flight/i })).toBeVisible();
   await expect(page.locator('#best')).toHaveText('0');
+  expect(errors).toEqual([]);
 });
-test('launch starts a playable session and shows HUD', async ({ page }) => {
+
+test('game runs continuously without browser exceptions', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
   await page.goto('http://127.0.0.1:4173');
   await page.getByRole('button', { name: /Begin flight/i }).click();
   await expect(page.locator('#hud')).toBeVisible();
   await expect(page.locator('#wave')).toHaveText('01');
   await expect(page.locator('#hp')).toHaveText('100');
-  await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+
+  const canvas = page.locator('#game');
   await page.mouse.move(250, 250);
   await page.mouse.down();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(3000);
   await page.mouse.up();
-  const canvas = await page.locator('canvas').evaluate(c => ({w:c.width,h:c.height}));
-  expect(canvas.w).toBeGreaterThan(0);
-  expect(canvas.h).toBeGreaterThan(0);
+
+  const changed = await canvas.evaluate(c => {
+    const g = c.getContext('2d');
+    const data = g.getImageData(0, 0, c.width, c.height).data;
+    let checksum = 0;
+    for (let i = 0; i < data.length; i += 97) checksum = (checksum * 33 + data[i]) >>> 0;
+    return checksum !== 0;
+  });
+  expect(changed).toBeTruthy();
+  expect(errors).toEqual([]);
+});
+
+test('pause freezes the canvas and both resume controls work', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('http://127.0.0.1:4173');
+  await page.getByRole('button', { name: /Begin flight/i }).click();
+  await page.waitForTimeout(250);
   await page.getByRole('button', { name: /PAUSE/i }).click();
   await expect(page.getByRole('heading', { name: 'PAUSED' })).toBeVisible();
+
+  const snapshot = () => page.locator('#game').evaluate(c => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let hash = 2166136261;
+    for (let i = 0; i < d.length; i += 31) hash = Math.imul(hash ^ d[i], 16777619);
+    return hash >>> 0;
+  });
+  const before = await snapshot();
+  await page.waitForTimeout(350);
+  expect(await snapshot()).toBe(before);
+
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#paused')).toBeHidden();
+  await page.keyboard.press('p');
+  await expect(page.getByRole('heading', { name: 'PAUSED' })).toBeVisible();
   await page.getByRole('button', { name: /Resume flight/i }).click();
-  await expect(page.locator('#hud')).toBeVisible();
+  await expect(page.locator('#paused')).toBeHidden();
+  expect(errors).toEqual([]);
 });
+
+test('mobile-sized layout resizes the canvas and keeps pause accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('http://127.0.0.1:4173');
+  await page.getByRole('button', { name: /Begin flight/i }).click();
+  await expect(page.locator('#hud')).toBeVisible();
+  const size = await page.locator('#game').evaluate(c => ({
+    width: c.width,
+    height: c.height,
+    cssWidth: c.getBoundingClientRect().width,
+    cssHeight: c.getBoundingClientRect().height
+  }));
+  expect(size.width).toBeGreaterThan(0);
+  expect(size.height).toBeGreaterThan(0);
+  expect(size.cssWidth).toBe(390);
+  expect(size.cssHeight).toBe(844);
+  await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
+});
+
 test('touch input is supported by the canvas', async ({ page }) => {
   await page.goto('http://127.0.0.1:4173');
   await page.getByRole('button', { name: /Begin flight/i }).click();
-  await page.locator('canvas').dispatchEvent('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 180, clientY: 300, isPrimary: true });
-  await page.locator('canvas').dispatchEvent('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 180, clientY: 300, isPrimary: true });
+  await page.locator('canvas').dispatchEvent('pointerdown', {
+    pointerId: 1, pointerType: 'touch', clientX: 180, clientY: 300, isPrimary: true
+  });
+  await page.locator('canvas').dispatchEvent('pointerup', {
+    pointerId: 1, pointerType: 'touch', clientX: 180, clientY: 300, isPrimary: true
+  });
   await expect(page.locator('#hud')).toBeVisible();
 });
