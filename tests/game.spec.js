@@ -14,13 +14,13 @@ test.beforeAll(async () => {
 test.afterAll(async () => server && server.close());
 test('menu renders with title and high score', async ({ page }) => {
   await page.goto('http://127.0.0.1:4173');
-  await expect(page).toHaveTitle(/NEON DRIFT/);
-  await expect(page.getByRole('button', { name: /Launch mission/i })).toBeVisible();
+  await expect(page).toHaveTitle(/STARFALL/);
+  await expect(page.getByRole('button', { name: /Begin flight/i })).toBeVisible();
   await expect(page.locator('#best')).toHaveText('0');
 });
 test('launch starts a playable session and shows HUD', async ({ page }) => {
   await page.goto('http://127.0.0.1:4173');
-  await page.getByRole('button', { name: /Launch mission/i }).click();
+  await page.getByRole('button', { name: /Begin flight/i }).click();
   await expect(page.locator('#hud')).toBeVisible();
   await expect(page.locator('#wave')).toHaveText('01');
   await expect(page.locator('#hp')).toHaveText('100');
@@ -34,7 +34,7 @@ test('launch starts a playable session and shows HUD', async ({ page }) => {
 });
 test('touch input is supported by the canvas', async ({ page }) => {
   await page.goto('http://127.0.0.1:4173');
-  await page.getByRole('button', { name: /Launch mission/i }).click();
+  await page.getByRole('button', { name: /Begin flight/i }).click();
   await page.locator('canvas').dispatchEvent('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 180, clientY: 300, isPrimary: true });
   await page.locator('canvas').dispatchEvent('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 180, clientY: 300, isPrimary: true });
   await expect(page.locator('#hud')).toBeVisible();
