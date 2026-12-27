@@ -1,5 +1,4 @@
 const { test, expect } = require('@playwright/test');
-const { spawn } = require('node:child_process');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -113,6 +112,38 @@ test('switching away from the game automatically pauses the run', async ({ page 
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await expect(page.getByRole('heading', { name: 'PAUSED' })).toBeVisible();
+});
+
+
+test('pointer steering settles smoothly without target jitter', async ({ page }) => {
+  await page.goto('http://127.0.0.1:4173/?test=1');
+  await page.getByRole('button', { name: /Begin flight/i }).click();
+  await page.mouse.move(195, 300);
+  await page.mouse.down();
+  await page.waitForTimeout(1600);
+  const first = await page.evaluate(() => window.__STARFALL_TEST__.snapshot().ship);
+  await page.waitForTimeout(350);
+  const second = await page.evaluate(() => window.__STARFALL_TEST__.snapshot().ship);
+  await page.mouse.up();
+  expect(Math.hypot(second.x - 195, second.y - 300)).toBeLessThan(2);
+  expect(Math.hypot(second.x - first.x, second.y - first.y)).toBeLessThan(1);
+  expect(Math.hypot(second.vx, second.vy)).toBeLessThan(1);
+});
+
+test('sentry pair fires from both sides and aims at the nearest target', async ({ page }) => {
+  await page.goto('http://127.0.0.1:4173/?test=1');
+  await page.getByRole('button', { name: /Begin flight/i }).click();
+  await page.evaluate(() => window.__STARFALL_TEST__.enableSentry());
+  await page.waitForTimeout(70);
+  const state = await page.evaluate(() => window.__STARFALL_TEST__.snapshot());
+  const sentries = state.shots.filter(s => s.kind === 'sentry');
+  expect(sentries).toHaveLength(2);
+  expect(sentries[0].x).toBeLessThan(state.ship.x);
+  expect(sentries[1].x).toBeGreaterThan(state.ship.x);
+  for (const shot of sentries) {
+    expect(shot.vy).toBeLessThan(0);
+    expect(Math.hypot(shot.vx, shot.vy)).toBeGreaterThan(500);
+  }
 });
 
 test('touch input is supported by the canvas', async ({ page }) => {
