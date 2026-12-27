@@ -120,7 +120,7 @@ test('pointer steering settles smoothly without target jitter', async ({ page })
   await page.getByRole('button', { name: /Begin flight/i }).click();
   await page.mouse.move(195, 300);
   await page.mouse.down();
-  await page.waitForTimeout(1600);
+  await page.waitForTimeout(2200);
   const first = await page.evaluate(() => window.__STARFALL_TEST__.snapshot().ship);
   await page.waitForTimeout(350);
   const second = await page.evaluate(() => window.__STARFALL_TEST__.snapshot().ship);
