@@ -104,6 +104,17 @@ test('mobile-sized layout resizes the canvas and keeps pause accessible', async 
   await expect(page.getByRole('button', { name: /PAUSE/i })).toBeVisible();
 });
 
+
+test('switching away from the game automatically pauses the run', async ({ page }) => {
+  await page.goto('http://127.0.0.1:4173');
+  await page.getByRole('button', { name: /Begin flight/i }).click();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByRole('heading', { name: 'PAUSED' })).toBeVisible();
+});
+
 test('touch input is supported by the canvas', async ({ page }) => {
   await page.goto('http://127.0.0.1:4173');
   await page.getByRole('button', { name: /Begin flight/i }).click();
