@@ -1,0 +1,8 @@
+{
+  "name": "neon-drift",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Neon Drift arcade survival game",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": { "@playwright/test": "^1.57.0" }
+}
